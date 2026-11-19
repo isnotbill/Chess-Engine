@@ -1,8 +1,8 @@
 #include "uci.h"
 
+#include <format>
 #include <iostream>
 #include <mutex>
-#include <sstream>
 
 namespace {
 
@@ -39,13 +39,50 @@ bool Uci::execute(const std::string& command) {
     is >> token;
 
     if (token == "uci") {
-        send_line("id name " + std::string(EngineName));
-        send_line("id author " + std::string(EngineAuthor));
+        send_line(std::format("id name {}", EngineName));
+        send_line(std::format("id author {}", EngineAuthor));
         send_line("uciok");
     } else if (token == "isready") {
         send_line("readyok");
+    } else if (token == "position") {
+        handle_position(is);
+    } else if (token == "d") {
+        print_board();
     } else if (token == "quit") {
         return false;
     }
     return true;
+}
+
+void Uci::handle_position(std::istringstream& is) {
+    std::string token, fen;
+    is >> token;
+
+    if (token == "startpos") {
+        fen = Position::StartFen;
+        is >> token;
+    } else if (token == "fen") {
+        while (is >> token && token != "moves")
+            fen += token + ' ';
+    } else {
+        return;
+    }
+
+    pos_.set(fen);
+}
+
+void Uci::print_board() const {
+    std::string out;
+    for (int rank = 7; rank >= 0; --rank) {
+        out += std::format(" +---+---+---+---+---+---+---+---+\n");
+        for (int file = 0; file < 8; ++file) {
+            Piece p = pos_.piece_on(make_square(file, rank));
+            out += std::format(" | {}", p == NO_PIECE ? ' ' : "PNBRQKpnbrqk"[p]);
+        }
+        out += std::format(" | {}\n", rank + 1);
+    }
+    out += " +---+---+---+---+---+---+---+---+\n";
+    out += "   a   b   c   d   e   f   g   h\n\n";
+    out += std::format("Fen: {}\nKey: {:016X}", pos_.fen(), pos_.key());
+    send_line(out);
 }
