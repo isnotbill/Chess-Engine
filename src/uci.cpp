@@ -4,6 +4,9 @@
 #include <iostream>
 #include <mutex>
 
+#include "movegen.h"
+#include "perft.h"
+
 namespace {
 
 constexpr std::string_view EngineName = "Chess-Engine 0.1";
@@ -46,6 +49,14 @@ bool Uci::execute(const std::string& command) {
         send_line("readyok");
     } else if (token == "position") {
         handle_position(is);
+    } else if (token == "perft" || (token == "go" && is >> token && token == "perft")) {
+        int depth = 1;
+        is >> depth;
+        perft_divide(pos_, depth);
+    } else if (token == "perftsuite") {
+        std::string path = "tests/perft.epd";
+        is >> path;
+        perft_suite(path);
     } else if (token == "d") {
         print_board();
     } else if (token == "quit") {
@@ -69,6 +80,13 @@ void Uci::handle_position(std::istringstream& is) {
     }
 
     pos_.set(fen);
+
+    while (is >> token) {
+        Move m = parse_move(pos_, token);
+        if (!m)
+            break;
+        pos_.make_move(m);
+    }
 }
 
 void Uci::print_board() const {
