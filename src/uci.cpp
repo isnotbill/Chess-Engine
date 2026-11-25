@@ -4,6 +4,7 @@
 #include <iostream>
 #include <mutex>
 
+#include "eval.h"
 #include "movegen.h"
 #include "perft.h"
 
@@ -57,6 +58,8 @@ bool Uci::execute(const std::string& command) {
         std::string path = "tests/perft.epd";
         is >> path;
         perft_suite(path);
+    } else if (token == "eval") {
+        send_line(std::format("{} cp (side to move)", evaluate(pos_)));
     } else if (token == "d") {
         print_board();
     } else if (token == "quit") {
