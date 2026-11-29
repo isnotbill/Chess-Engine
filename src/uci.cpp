@@ -1,5 +1,6 @@
 #include "uci.h"
 
+#include <algorithm>
 #include <format>
 #include <iostream>
 #include <mutex>
@@ -21,6 +22,10 @@ void send_line(std::string_view line) {
     std::lock_guard lock(output_mutex);
     std::cout << line << '\n' << std::flush;
 }
+
+Uci::Uci() : search_(std::make_unique<Search>(stop_)) {}
+
+Uci::~Uci() { stop_search(); }
 
 void Uci::loop(int argc, char** argv) {
     if (argc > 1) {
@@ -45,12 +50,24 @@ bool Uci::execute(const std::string& command) {
     if (token == "uci") {
         send_line(std::format("id name {}", EngineName));
         send_line(std::format("id author {}", EngineAuthor));
+        send_line("option name Move Overhead type spin default 50 min 0 max 5000");
         send_line("uciok");
     } else if (token == "isready") {
         send_line("readyok");
+    } else if (token == "ucinewgame") {
+        stop_search();
     } else if (token == "position") {
+        stop_search();
         handle_position(is);
-    } else if (token == "perft" || (token == "go" && is >> token && token == "perft")) {
+    } else if (token == "go") {
+        stop_search();
+        handle_go(is);
+    } else if (token == "stop") {
+        stop_search();
+    } else if (token == "setoption") {
+        stop_search();
+        handle_setoption(is);
+    } else if (token == "perft") {
         int depth = 1;
         is >> depth;
         perft_divide(pos_, depth);
@@ -63,6 +80,7 @@ bool Uci::execute(const std::string& command) {
     } else if (token == "d") {
         print_board();
     } else if (token == "quit") {
+        stop_search();
         return false;
     }
     return true;
@@ -92,10 +110,65 @@ void Uci::handle_position(std::istringstream& is) {
     }
 }
 
+void Uci::handle_go(std::istringstream& is) {
+    SearchLimits limits;
+    std::string token;
+
+    while (is >> token) {
+        if (token == "wtime" || token == "btime") {
+            is >> limits.time[token == "wtime" ? WHITE : BLACK];
+            limits.use_clock = true;
+        }
+        else if (token == "winc") is >> limits.inc[WHITE];
+        else if (token == "binc") is >> limits.inc[BLACK];
+        else if (token == "movestogo") is >> limits.movestogo;
+        else if (token == "movetime") is >> limits.movetime;
+        else if (token == "depth") is >> limits.depth;
+        else if (token == "nodes") is >> limits.nodes;
+        else if (token == "infinite") limits.infinite = true;
+        else if (token == "perft") {
+            int depth = 1;
+            is >> depth;
+            perft_divide(pos_, depth);
+            return;
+        }
+    }
+
+    worker_ = std::thread([this, limits, root = pos_] {
+        const SearchResult result = search_->run(root, limits, move_overhead_, true);
+        send_line("bestmove " + move_to_uci(result.best_move));
+    });
+}
+
+void Uci::handle_setoption(std::istringstream& is) {
+    std::string token, name, value;
+    is >> token;
+    while (is >> token && token != "value")
+        name += (name.empty() ? "" : " ") + token;
+    is >> value;
+
+    std::transform(name.begin(), name.end(), name.begin(), [](unsigned char c) { return std::tolower(c); });
+
+    try {
+        if (name == "move overhead")
+            move_overhead_ = std::clamp(std::stoi(value), 0, 5000);
+    } catch (const std::exception&) {
+        send_line(std::format("info string invalid value '{}' for {}", value, name));
+    }
+}
+
+void Uci::stop_search() {
+    if (worker_.joinable()) {
+        stop_ = true;
+        worker_.join();
+    }
+    stop_ = false;
+}
+
 void Uci::print_board() const {
     std::string out;
     for (int rank = 7; rank >= 0; --rank) {
-        out += std::format(" +---+---+---+---+---+---+---+---+\n");
+        out += " +---+---+---+---+---+---+---+---+\n";
         for (int file = 0; file < 8; ++file) {
             Piece p = pos_.piece_on(make_square(file, rank));
             out += std::format(" | {}", p == NO_PIECE ? ' ' : "PNBRQKpnbrqk"[p]);
