@@ -9,6 +9,7 @@
 
 #include "position.h"
 #include "search.h"
+#include "tt.h"
 
 void send_line(std::string_view line);
 
@@ -28,6 +29,7 @@ private:
     void print_board() const;
 
     Position pos_;
+    TranspositionTable tt_;
     std::atomic<bool> stop_{false};
     std::unique_ptr<Search> search_;
     std::thread worker_;

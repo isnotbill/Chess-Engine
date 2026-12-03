@@ -38,6 +38,7 @@ SearchResult Search::run(const Position& root, const SearchLimits& limits, int m
     nodes_ = 0;
     stopped_ = false;
     time_.start(limits, root.side_to_move(), move_overhead);
+    tt_.new_search();
 
     SearchResult result;
     MoveList root_moves;
@@ -79,15 +80,29 @@ int Search::negamax(int alpha, int beta, int depth, int ply) {
     if (ply >= MAX_PLY)
         return evaluate(pos_);
 
+    TTEntry tte;
+    const bool tt_hit = tt_.probe(pos_.key(), tte);
+    const Move tt_move = tt_hit ? Move(tte.move) : Move::none();
+
+    if (tt_hit && ply > 0 && tte.depth >= depth) {
+        const int tt_score = score_from_tt(tte.score, ply);
+        const Bound bound = tte.bound();
+        if (bound == BOUND_EXACT || (bound == BOUND_LOWER && tt_score >= beta)
+            || (bound == BOUND_UPPER && tt_score <= alpha))
+            return tt_score;
+    }
+
     MoveList list;
     generate<GEN_ALL>(pos_, list);
     if (list.size == 0)
         return pos_.in_check() ? mated_in(ply) : VALUE_DRAW;
 
     int scores[MAX_MOVES];
-    order_moves(list, scores);
+    order_moves(list, scores, tt_move);
 
+    const int original_alpha = alpha;
     int best = -VALUE_INFINITE;
+    Move best_move = Move::none();
     for (int i = 0; i < list.size; ++i) {
         const Move m = pick_move(list, scores, i);
 
@@ -102,6 +117,7 @@ int Search::negamax(int alpha, int beta, int depth, int ply) {
             best = score;
             if (score > alpha) {
                 alpha = score;
+                best_move = m;
                 update_pv(ply, m);
                 if (alpha >= beta)
                     break;
@@ -109,6 +125,8 @@ int Search::negamax(int alpha, int beta, int depth, int ply) {
         }
     }
 
+    const Bound bound = best >= beta ? BOUND_LOWER : alpha > original_alpha ? BOUND_EXACT : BOUND_UPPER;
+    tt_.store(pos_.key(), best_move, score_to_tt(best, ply), depth, bound);
     return best;
 }
 
@@ -141,7 +159,7 @@ int Search::qsearch(int alpha, int beta, int ply) {
     }
 
     int scores[MAX_MOVES];
-    order_moves(list, scores);
+    order_moves(list, scores, Move::none());
 
     for (int i = 0; i < list.size; ++i) {
         const Move m = pick_move(list, scores, i);
@@ -168,9 +186,13 @@ int Search::qsearch(int alpha, int beta, int ply) {
 }
 
 // MVV-LVA: most valuable victim first, cheapest attacker breaks ties.
-void Search::order_moves(const MoveList& list, int* scores) const {
+void Search::order_moves(const MoveList& list, int* scores, Move tt_move) const {
     for (int i = 0; i < list.size; ++i) {
         const Move m = list.moves[i];
+        if (m == tt_move) {
+            scores[i] = 1'000'000;
+            continue;
+        }
         int score = 0;
         if (m.is_capture()) {
             const PieceType victim = m.flag() == EP_CAPTURE ? PAWN : type_of(pos_.piece_on(m.to()));
@@ -203,6 +225,7 @@ void Search::report_iteration(int depth, int score) const {
     for (int i = 0; i < pv_length_[0]; ++i)
         pv += ' ' + move_to_uci(pv_[0][i]);
 
-    send_line(std::format("info depth {} seldepth {} score {} nodes {} nps {} time {} pv{}", depth, seldepth_,
-                          format_score(score), nodes_, nodes_ * 1000 / std::max<std::int64_t>(ms, 1), ms, pv));
+    send_line(std::format("info depth {} seldepth {} score {} nodes {} nps {} hashfull {} time {} pv{}", depth,
+                          seldepth_, format_score(score), nodes_, nodes_ * 1000 / std::max<std::int64_t>(ms, 1),
+                          tt_.hashfull(), ms, pv));
 }

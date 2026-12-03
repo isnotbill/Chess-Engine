@@ -23,7 +23,7 @@ void send_line(std::string_view line) {
     std::cout << line << '\n' << std::flush;
 }
 
-Uci::Uci() : search_(std::make_unique<Search>(stop_)) {}
+Uci::Uci() : search_(std::make_unique<Search>(tt_, stop_)) {}
 
 Uci::~Uci() { stop_search(); }
 
@@ -50,12 +50,14 @@ bool Uci::execute(const std::string& command) {
     if (token == "uci") {
         send_line(std::format("id name {}", EngineName));
         send_line(std::format("id author {}", EngineAuthor));
+        send_line("option name Hash type spin default 16 min 1 max 65536");
         send_line("option name Move Overhead type spin default 50 min 0 max 5000");
         send_line("uciok");
     } else if (token == "isready") {
         send_line("readyok");
     } else if (token == "ucinewgame") {
         stop_search();
+        tt_.clear();
     } else if (token == "position") {
         stop_search();
         handle_position(is);
@@ -150,7 +152,9 @@ void Uci::handle_setoption(std::istringstream& is) {
     std::transform(name.begin(), name.end(), name.begin(), [](unsigned char c) { return std::tolower(c); });
 
     try {
-        if (name == "move overhead")
+        if (name == "hash")
+            tt_.resize(std::clamp(std::stoi(value), 1, 65536));
+        else if (name == "move overhead")
             move_overhead_ = std::clamp(std::stoi(value), 0, 5000);
     } catch (const std::exception&) {
         send_line(std::format("info string invalid value '{}' for {}", value, name));

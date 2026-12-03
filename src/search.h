@@ -6,6 +6,7 @@
 #include "movegen.h"
 #include "position.h"
 #include "timeman.h"
+#include "tt.h"
 
 struct SearchResult {
     Move best_move = Move::none();
@@ -15,7 +16,7 @@ struct SearchResult {
 
 class Search {
 public:
-    explicit Search(const std::atomic<bool>& stop) : stop_(stop) {}
+    Search(TranspositionTable& tt, const std::atomic<bool>& stop) : tt_(tt), stop_(stop) {}
 
     SearchResult run(const Position& root, const SearchLimits& limits, int move_overhead, bool report);
 
@@ -23,11 +24,12 @@ private:
     int negamax(int alpha, int beta, int depth, int ply);
     int qsearch(int alpha, int beta, int ply);
 
-    void order_moves(const MoveList& list, int* scores) const;
+    void order_moves(const MoveList& list, int* scores, Move tt_move) const;
     void update_pv(int ply, Move m);
     bool should_stop();
     void report_iteration(int depth, int score) const;
 
+    TranspositionTable& tt_;
     const std::atomic<bool>& stop_;
     Position pos_;
     SearchLimits limits_;
