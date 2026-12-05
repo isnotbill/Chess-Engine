@@ -77,6 +77,9 @@ int Search::negamax(int alpha, int beta, int depth, int ply) {
         return 0;
     ++nodes_;
 
+    if (ply > 0 && pos_.is_draw())
+        return VALUE_DRAW;
+
     if (ply >= MAX_PLY)
         return evaluate(pos_);
 

@@ -50,6 +50,7 @@ public:
     int rule50() const { return state().rule50; }
 
     Bitboard attackers_to(Square s, Bitboard occupied) const;
+    bool is_draw() const;
 
 private:
     const StateInfo& state() const { return history_[ply_]; }

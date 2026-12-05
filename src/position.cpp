@@ -234,6 +234,22 @@ Bitboard Position::attackers_to(Square s, Bitboard occupied) const {
          | (rook_attacks(s, occupied) & pieces(ROOK, QUEEN));
 }
 
+// A single repetition counts as a draw. The 50-move rule is left to the
+// search when in check, since the position might be mate.
+bool Position::is_draw() const {
+    const StateInfo& st = state();
+
+    if (st.rule50 >= 100 && !st.checkers)
+        return true;
+
+    const int lookback = std::min(st.rule50, ply_);
+    for (int i = 4; i <= lookback; i += 2)
+        if (history_[ply_ - i].key == st.key)
+            return true;
+
+    return !pieces(PAWN, ROOK) && !pieces(QUEEN) && !more_than_one(pieces(KNIGHT, BISHOP));
+}
+
 void Position::put_piece(Piece p, Square s) {
     board_[s] = p;
     by_type_[type_of(p)] |= square_bb(s);
