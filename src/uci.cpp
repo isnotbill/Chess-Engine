@@ -5,6 +5,7 @@
 #include <iostream>
 #include <mutex>
 
+#include "bench.h"
 #include "eval.h"
 #include "movegen.h"
 #include "perft.h"
@@ -69,6 +70,10 @@ bool Uci::execute(const std::string& command) {
     } else if (token == "setoption") {
         stop_search();
         handle_setoption(is);
+    } else if (token == "bench") {
+        int depth = DefaultBenchDepth;
+        is >> depth;
+        bench(depth);
     } else if (token == "perft") {
         int depth = 1;
         is >> depth;
